@@ -1,0 +1,240 @@
+<?php
+require_once 'cn.php'; // Conexión a la BD
+
+$mensaje = "";
+$cita = null;
+
+// Obtener lista de doctores desde la base de datos
+$medicos = [];
+$sql = "SELECT d.id, CONCAT(d.nombre, ' ', d.apellidos) AS nombre_completo FROM doctores d ORDER BY d.nombre ASC";
+$resultado = $conn->query($sql);
+while ($row = $resultado->fetch_assoc()) {
+    $medicos[$row['id']] = $row['nombre_completo'];
+}
+
+// Procesar formulario
+if ($_SERVER["REQUEST_METHOD"] == "POST") {
+    $nombre    = trim($_POST["nombre"]);
+    $fecha     = trim($_POST["fecha"]);
+    $hora      = trim($_POST["hora"]);
+    $medico_id = trim($_POST["medico"]);
+    $motivo    = trim($_POST["motivo"]);
+
+    if ($nombre == "" || $fecha == "" || $hora == "" || $medico_id == "" || $motivo == "") {
+        $mensaje = "<p class='error'>⚠️ Debes completar todos los campos.</p>";
+    } else {
+        // Insertar al paciente en la tabla usuarios como "paciente"
+        $clave_temp = password_hash("123456", PASSWORD_DEFAULT); // clave temporal
+        $stmt = $conn->prepare("INSERT INTO usuarios (nombre, rol, clave) VALUES (?, 'paciente', ?)");
+        $stmt->bind_param("ss", $nombre, $clave_temp);
+
+        if ($stmt->execute()) {
+            $usuario_id = $stmt->insert_id;
+
+            // Construir hora_inicio y hora_fin (30 minutos de duración)
+            $hora_inicio = $fecha . " " . $hora . ":00";
+            $hora_obj = DateTime::createFromFormat('H:i', $hora);
+            $hora_obj->modify('+30 minutes');
+            $hora_fin = $fecha . " " . $hora_obj->format('H:i') . ":00";
+
+            // Insertar la cita
+            $stmt2 = $conn->prepare("INSERT INTO citas (fecha, usuario_id, doctor_id, hora_inicio, hora_fin, motivo) VALUES (?, ?, ?, ?, ?, ?)");
+            $stmt2->bind_param("siisss", $fecha, $usuario_id, $medico_id, $hora_inicio, $hora_fin, $motivo);
+
+            if ($stmt2->execute()) {
+                $mensaje = "<p class='exito'>✅ Cita registrada con éxito.</p>";
+                $cita = [
+                    "nombre" => $nombre,
+                    "fecha"  => $fecha,
+                    "hora"   => $hora,
+                    "medico" => $medicos[$medico_id] ?? "Desconocido",
+                    "motivo" => $motivo
+                ];
+            } else {
+                $mensaje = "<p class='error'>❌ Error al guardar la cita.</p>";
+            }
+
+            $stmt2->close();
+        } else {
+            $mensaje = "<p class='error'>❌ Error al registrar el paciente.</p>";
+        }
+        $stmt->close();
+    }
+}
+?>
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Registro de Citas</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        .navbar {
+            width: 100%;
+            background: #333;
+            color: white;
+            padding: 15px 20px;
+            position: fixed;
+            top: 0;
+            left: 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .navbar h2 { font-size: 20px; }
+        .navbar nav a {
+            color: white;
+            margin-left: 15px;
+            text-decoration: none;
+            font-weight: bold;
+            transition: color 0.3s;
+        }
+        .navbar nav a:hover { color: #74ABE2; }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #74ABE2, #5563DE);
+            margin: 0;
+            padding-top: 70px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+        }
+        .contenedor {
+            background: #fff;
+            padding: 30px 25px;
+            border-radius: 15px;
+            box-shadow: 0px 6px 20px rgba(0,0,0,0.15);
+            width: 400px;
+            animation: fadeIn 0.6s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-20px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 25px;
+            color: #333;
+            font-size: 24px;
+        }
+        form label {
+            display: block;
+            margin: 12px 0 5px;
+            font-weight: 600;
+            color: #444;
+        }
+        form input, form select {
+            width: 100%;
+            padding: 10px;
+            margin-bottom: 18px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            transition: border 0.3s, box-shadow 0.3s;
+        }
+        form input:focus, form select:focus {
+            border: 1px solid #5563DE;
+            box-shadow: 0px 0px 5px rgba(85, 99, 222, 0.5);
+            outline: none;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #5563DE;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            transition: background 0.3s, transform 0.2s;
+        }
+        button:hover {
+            background: #3f4bbd;
+            transform: scale(1.05);
+        }
+        .error {
+            background: #ffe0e0;
+            color: #a94442;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 18px;
+            border: 1px solid #f5c2c2;
+        }
+        .exito {
+            background: #e0ffe5;
+            color: #2d7a35;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 18px;
+            border: 1px solid #b6e2b9;
+        }
+        .tarjeta {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 10px;
+            background: #f4f6ff;
+            border: 1px solid #ccd4ff;
+        }
+        .tarjeta h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        .tarjeta p {
+            margin: 5px 0;
+            color: #444;
+        }
+    </style>
+</head>
+<body>
+    <div class="navbar">
+        <h2>🏥 Sistema Médico</h2>
+        <nav>
+            <a href="#">Inicio</a>
+            <a href="#">Citas</a>
+            <a href="#">Pacientes</a>
+            <a href="#">Doctores</a>
+        </nav>
+    </div>
+
+    <div class="contenedor">
+        <h1>📅 Registro de Citas</h1>
+        <?= $mensaje ?>
+        <form method="POST" action="">
+            <label for="nombre">👤 Nombre del paciente:</label>
+            <input type="text" id="nombre" name="nombre" required>
+
+            <label for="fecha">📆 Fecha:</label>
+            <input type="date" id="fecha" name="fecha" required>
+
+            <label for="hora">⏰ Hora:</label>
+            <input type="time" id="hora" name="hora" required>
+
+            <label for="motivo">📝 Motivo de la cita:</label>
+            <input type="text" id="motivo" name="motivo" required>
+
+            <label for="medico">🩺 Médico:</label>
+            <select id="medico" name="medico" required>
+                <option value="">-- Seleccionar Médico --</option>
+                <?php foreach ($medicos as $id => $doc): ?>
+                    <option value="<?= $id ?>"><?= htmlspecialchars($doc) ?></option>
+                <?php endforeach; ?>
+            </select>
+
+            <button type="submit">Registrar Cita</button>
+        </form>
+
+        <?php if ($cita): ?>
+            <div class="tarjeta">
+                <h3>📌 Detalle de la Cita</h3>
+                <p><strong>Paciente:</strong> <?= htmlspecialchars($cita["nombre"]) ?></p>
+                <p><strong>Fecha:</strong> <?= htmlspecialchars($cita["fecha"]) ?></p>
+                <p><strong>Hora:</strong> <?= htmlspecialchars($cita["hora"]) ?></p>
+                <p><strong>Médico:</strong> <?= htmlspecialchars($cita["medico"]) ?></p>
+                <p><strong>Motivo:</strong> <?= htmlspecialchars($cita["motivo"]) ?></p>
+            </div>
+        <?php endif; ?>
+    </div>
+</body>
+</html>
